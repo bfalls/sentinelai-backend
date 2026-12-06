@@ -20,10 +20,10 @@ jobs:
       AWS_REGION: us-east-1
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -37,7 +37,7 @@ jobs:
           fi
 
       - name: Cache pip dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles(steps.req-file.outputs.file) }}
@@ -59,10 +59,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -72,12 +72,23 @@ jobs:
       - name: Build deployment artifact
         id: build-artifact
         run: |
+          set -euo pipefail
           chmod +x scripts/zip-src.sh
-          ARTIFACT_PATH=$(scripts/zip-src.sh | tail -n 1)
+          ARTIFACT_PATH=$(realpath "$(scripts/zip-src.sh | tail -n 1)")
+
+          # Match Python and glibc on the Amazon Linux 2023 x86_64 deployment host.
+          platforms=(--platform manylinux2014_x86_64 --platform manylinux2010_x86_64 --platform manylinux1_x86_64)
+          for minor in {34..5}; do
+            platforms+=(--platform "manylinux_2_${minor}_x86_64")
+          done
+          python -m pip download --only-binary=:all: --implementation cp --python-version 3.11 \
+            "${platforms[@]}" --dest "$RUNNER_TEMP/wheelhouse" -r requirements.txt
+          (cd "$RUNNER_TEMP" && zip -q0r "$ARTIFACT_PATH" wheelhouse)
+
           echo "zip_path=$ARTIFACT_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sentinel-backend-zip
           path: ${{ steps.build-artifact.outputs.zip_path }}
@@ -94,16 +105,16 @@ jobs:
       PUBLIC_HOST: ${{ secrets.SENTINEL_PUBLIC_HOST }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Download artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: sentinel-backend-zip
           path: artifacts
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.SENTINEL_AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.SENTINEL_AWS_SECRET_ACCESS_KEY }}
@@ -145,14 +156,11 @@ jobs:
             --parameters commands="[
               \"set -euo pipefail\",
               \"sudo mkdir -p $REMOTE_DIR $REMOTE_DIR/releases\",
-              \"aws s3 cp s3://$BUCKET/$ZIP_FILE $REMOTE_ZIP_PATH\",
+              \"aws s3 cp s3://$BUCKET/$ZIP_FILE $REMOTE_ZIP_PATH --cli-connect-timeout 10 --cli-read-timeout 30\",
               \"mkdir -p $REMOTE_DIR/releases/$RELEASE_NAME\",
-              \"sudo systemctl stop $SERVICE_NAME || true\",
               \"sudo unzip -o $REMOTE_ZIP_PATH -d $REMOTE_DIR/releases/$RELEASE_NAME\",
               \"python3.11 -m venv $REMOTE_DIR/releases/$RELEASE_NAME/venv\",
-              \"source $REMOTE_DIR/releases/$RELEASE_NAME/venv/bin/activate\",
-              \"pip install --upgrade pip\",
-              \"pip install -r $REMOTE_DIR/releases/$RELEASE_NAME/requirements.txt\",
+              \"$REMOTE_DIR/releases/$RELEASE_NAME/venv/bin/python -m pip install --no-index --find-links $REMOTE_DIR/releases/$RELEASE_NAME/wheelhouse -r $REMOTE_DIR/releases/$RELEASE_NAME/requirements.txt\",
               \"sudo ln -sfn $REMOTE_DIR/releases/$RELEASE_NAME $REMOTE_DIR/current\",
               \"sudo install -m 0755 -o root -g root $REMOTE_DIR/current/scripts/bin/sentinel-admin-api-keys /usr/local/bin/sentinel-admin-api-keys\",
               \"ls -1dt $REMOTE_DIR/releases/sentinel-backend-src-* 2>/dev/null | tail -n +6 | xargs -r sudo rm -rf\",
