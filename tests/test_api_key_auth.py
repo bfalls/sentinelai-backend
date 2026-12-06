@@ -43,6 +43,17 @@ def auth_context(monkeypatch):
         db.close()
 
 
+def test_health_reports_version_without_an_api_key(auth_context):
+    response = auth_context["client"].get("/healthz")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "env": "test",
+        "version": app.version,
+    }
+
+
 def test_missing_key_is_rejected(auth_context):
     response = auth_context["client"].get("/api/v1/analysis/status")
 

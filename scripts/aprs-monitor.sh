@@ -23,7 +23,7 @@ echo "Filter: ${APRS_FILTER}"
 echo "Logging to: ${APRS_LOG_FILE}"
 echo
 
-python << 'PYCODE'
+"${SENTINEL_PYTHON:-python3}" << 'PYCODE'
 import datetime
 import os
 import socket
@@ -41,7 +41,6 @@ login = f"user {callsign} pass {passcode} vers aprs-monitor 0.1"
 if afilter.strip():
     login += f" filter {afilter}"
 login += "\r\n"
-print(login)
 
 def pretty(line: str) -> str:
     line = line.rstrip("\r\n")

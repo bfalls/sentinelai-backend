@@ -60,7 +60,7 @@ Structured mission summaries and overlays
 
 ## API Surface
 
-- `GET /healthz` – basic liveness probe.
+- `GET /healthz` – reports liveness, the environment, and the backend version.
 - `POST /api/v1/events` – store a mission event. Required fields include `event_type`; optional mission ID, description, timestamp, and metadata.
 - `GET /api/v1/analysis/status` – compute a rule-based mission status using events in a configurable time window (`window_minutes`, default 60) and optional `mission_id` filter.
 - `POST /api/v1/analysis/mission` – perform AI-assisted analysis. Payload accepts mission metadata, signals, notes, location, optional time window, and either a specific `intent` or automatic intent selection.
@@ -168,30 +168,12 @@ pytest
 
 ---
 
-## Deployment Notes
+## Deployment
 
-- Built on FastAPI + Uvicorn; can run via systemd, Docker, or any container/orchestration platform.
-- Provide environment variables for configuration and ensure the runtime has access to AWS SSM for secrets.
-- API-key enforcement can be disabled in non-production environments by setting `REQUIRE_API_KEY=false`.
-- Consider creating a free [DYNU](https://www.dynu.com/) account and setting up dynamic DNS.
-  - See `scripts/update-ddns.sh` for where to store your key variables and create an EC2 service that runs on boot to call this script to update the IP address of the consistent domain you want to use.
-  - *I'll commit the service scripts and add them to the deployment GitHub Actions soon.*
-  - Here's an example `/etc/systemd/system/dynu-update.service`
-  ```ini
-  [Unit]
-  Description=Update Dynu DDNS on boot
-  After=network-online.target
-  Wants=network-online.target
-
-  [Service]
-  Type=oneshot
-  User=ec2-user
-  WorkingDirectory=/opt/app-release-directory/current
-  ExecStart=/usr/bin/env bash /opt/app-release-directory/current/scripts/update-ddns.sh
-
-  [Install]
-  WantedBy=multi-user.target
-  ```
+- **SentinelAI** provides the API the Android plugin uses to submit events and request analysis.
+- **Taky** handles Cursor-on-Target (CoT) traffic for ATAK clients.
+- **Caddy** terminates HTTPS and forwards API requests to SentinelAI.
+- **Dynu** keeps the deployment hostname pointed at the server's public IP address.
 
 ---
 

@@ -5,7 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy SentinelAI backend to EC2
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -51,7 +56,7 @@ jobs:
     name: Package source
     needs: [test]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -81,7 +86,7 @@ jobs:
     name: Deploy to EC2 using SSM Session Manager
     needs: [package]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
     env:
       REMOTE_DIR: ${{ secrets.SENTINEL_REMOTE_DIR }}
       SERVICE_NAME: ${{ vars.SENTINEL_SERVICE_NAME }}
@@ -160,14 +165,20 @@ jobs:
           echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
 
       - name: Wait for SSM command to finish
+        env:
+          COMMAND_ID: ${{ steps.ssm-deploy.outputs.command_id }}
         run: |
-          aws ssm list-command-invocations \
-            --command-id "${{ steps.ssm-deploy.outputs.command_id }}" \
-            --details
+          set -euo pipefail
+          invocation=(--command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID")
+          if ! aws ssm wait command-executed "${invocation[@]}"; then
+            aws ssm get-command-invocation "${invocation[@]}" \
+              --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}'
+            exit 1
+          fi
 
       - name: Smoke test
         if: env.PUBLIC_HOST != ''
         env:
           PUBLIC_HOST: ${{ env.PUBLIC_HOST }}
         run: |
-          curl -f "https://${PUBLIC_HOST}/api/v1/healthz"
+          curl -f "https://${PUBLIC_HOST}/healthz"

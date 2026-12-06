@@ -71,7 +71,7 @@ async def lifespan(app: FastAPI):
             await client.aclose()
 
 
-app = FastAPI(title="SentinelAI Backend", lifespan=lifespan)
+app = FastAPI(title="SentinelAI Backend", version="0.1.1", lifespan=lifespan)
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
