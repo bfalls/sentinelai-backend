@@ -60,6 +60,7 @@ case "$action" in
     ;;
   service-status)
     command="sudo systemctl show sentinelai-backend.service -p LoadState -p ActiveState -p SubState -p UnitFileState -p MainPID"
+    command+=" && { printf 'Health='; curl -fs --max-time 3 http://127.0.0.1:8000/healthz || true; }"
     ;;
   service-*) command="sudo systemctl ${action#service-} sentinelai-backend.service" ;;
   taky-status)

@@ -30,8 +30,9 @@ if (target === "ec2") {
   }
   process.exitCode = 1;
 } else if (action === "status") {
+  const [details, health] = output.split(/\r?\nHealth=/, 2);
   const fields = Object.fromEntries(
-    output.split(/\s+/).filter((field) => field.includes("=")).map((field) => field.split("=", 2)),
+    details.split(/\s+/).filter((field) => field.includes("=")).map((field) => field.split("=", 2)),
   );
   const active = (taky ? fields.State : fields.ActiveState) || "unknown";
   const running = active === (taky ? "running" : "active");
@@ -49,6 +50,17 @@ if (target === "ec2") {
     const boot = fields.UnitFileState || "unknown";
     console.log("  " + (load === "loaded" ? check : failure) + " Unit " + load);
     console.log("  " + (boot === "enabled" ? check + " Starts at boot" : warning + " Boot setting " + boot));
+    if (running) {
+      let version;
+      try {
+        version = JSON.parse(health || "null")?.version;
+      } catch {
+        // A failed health check can return a partial response.
+      }
+      console.log(typeof version === "string" && version.trim()
+        ? "     Version " + version
+        : "  " + warning + " Version unavailable");
+    }
   }
   const pid = taky ? fields.PID : fields.MainPID;
   if (Number(pid) > 0) {
