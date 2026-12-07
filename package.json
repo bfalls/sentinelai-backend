@@ -34,6 +34,5 @@
     "monitor-weather": "node scripts/run.cjs bash scripts/http-check.sh weather"
   },
   "keywords": [],
-  "author": "Barnaby Falls <bfalls@outlook.com>",
   "license": "ISC"
 }

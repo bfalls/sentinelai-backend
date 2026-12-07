@@ -156,10 +156,9 @@ If an ingestor is disabled or unavailable, analysis continues with whatever cont
 
 ### Install & Run
 
-```bash
-git clone https://github.com/bfalls/sentinelai-backend.git
-cd sentinelai-backend
+Run these commands from the repository root.
 
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 
