@@ -5,7 +5,7 @@ export AWS_PAGER=""
 action="${1:-}"
 filters=('Name=tag:Name,Values=sentinelai')
 case "$action" in
-  service-start|service-stop|service-restart|service-status|taky-start|taky-stop|taky-status|public-ip|public-dns)
+  service-start|service-stop|service-restart|service-status|public-ip|public-dns)
     filters+=('Name=instance-state-name,Values=running')
     ;;
   start|stop|restart|status)
@@ -63,10 +63,6 @@ case "$action" in
     command+=" && { printf 'Health='; curl -fs --max-time 3 http://127.0.0.1:8000/healthz || true; }"
     ;;
   service-*) command="sudo systemctl ${action#service-} sentinelai-backend.service" ;;
-  taky-status)
-    command="sudo docker inspect --type container --format 'State={{.State.Status}} RestartPolicy={{.HostConfig.RestartPolicy.Name}} PID={{.State.Pid}}' taky-cot"
-    ;;
-  taky-*) command="sudo docker ${action#taky-} taky-cot" ;;
 esac
 
 command_id="$(aws ssm send-command --instance-ids "$instance_id" \

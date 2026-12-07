@@ -205,12 +205,14 @@ Keep the TAK connection available and run `npm run tak-mission-start`. The comma
 - `npm run tak-mission-stop` exports a ZIP to `deploy/tmp/tak-missions` and removes the test mission from the active server list.
 - `npm run tak-mission-delete` removes the current test mission and any local ZIP for it. Both commands use TAK's shallow deletion so the backend can retain shared content. Run delete before starting another mission if you want to discard the most recent archive.
 
+On the emulator or an Android phone, open **SentinelAI Settings** and set the backend URL to `https://sentinelai.ddnsfree.com`. Enter a valid SentinelAI API key. The plugin uses HTTPS directly for analysis. ATAK uses its configured TAK Server connection for Data Sync and map traffic.
+
 ---
 
 ## Deployment
 
 - **SentinelAI** provides the API the Android plugin uses to submit events and request analysis.
-- **Taky** handles Cursor-on-Target (CoT) traffic for ATAK clients.
+- **TAK Server** runs separately and provides CoT and Data Sync for ATAK clients.
 - **Caddy** terminates HTTPS and forwards API requests to SentinelAI.
 - **Dynu** keeps the deployment hostname pointed at the server's public IP address.
 
