@@ -1,27 +1,52 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-DYNU_HOSTNAME="sentinelai.ddnsfree.com"
+python3 - <<'PY'
+import base64
+import http.client
+import ipaddress
+import subprocess
+import urllib.parse
+import urllib.request
 
-DYNU_USERNAME="$(aws ssm get-parameter --name DYNU_USERNAME --with-decryption --query "Parameter.Value" --output text)"
-DYNU_PASSWORD="$(aws ssm get-parameter --name DYNU_PASSWORD --with-decryption --query "Parameter.Value" --output text)"
-DYNU_API_KEY="$(aws ssm get-parameter --name DYNU_API_KEY --with-decryption --query "Parameter.Value" --output text)"
+hostname = "sentinelai.ddnsfree.com"
+metadata = "http://169.254.169.254/latest/"
 
-PUBLIC_IP="$(curl -s http://checkip.amazonaws.com | tr -d '\n')"
+try:
+    token_request = urllib.request.Request(
+        metadata + "api/token", method="PUT",
+        headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
+    )
+    with urllib.request.urlopen(token_request, timeout=5) as response:
+        token = response.read().decode()
+    ip_request = urllib.request.Request(
+        metadata + "meta-data/public-ipv4", headers={"X-aws-ec2-metadata-token": token},
+    )
+    with urllib.request.urlopen(ip_request, timeout=5) as response:
+        address = ipaddress.IPv4Address(response.read().decode().strip())
 
-echo "Updating DDNS for $DYNU_HOSTNAME to IP $PUBLIC_IP"
+    credentials = [
+        subprocess.check_output(
+            ["aws", "ssm", "get-parameter", "--region", "us-east-1", "--name", name,
+             "--with-decryption", "--query", "Parameter.Value", "--output", "text"],
+            text=True, timeout=15,
+        ).rstrip("\r\n")
+        for name in ("DYNU_USERNAME", "DYNU_PASSWORD")
+    ]
+    authorization = base64.b64encode(":".join(credentials).encode()).decode()
+    query = urllib.parse.urlencode({"hostname": hostname, "myip": address, "myipv6": "no"})
+    connection = http.client.HTTPSConnection("api.dynu.com", timeout=10)
+    connection.request("GET", "/nic/update?" + query, headers={
+        "Authorization": "Basic " + authorization, "User-Agent": "SentinelAI DDNS/1.0",
+    })
+    response = connection.getresponse()
+    parts = response.read(100).decode().split()
+except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException) as error:
+    raise SystemExit(f"DDNS update error: {type(error).__name__}") from None
 
-DYNU_ID=$(curl -sX GET "https://api.dynu.com/v2/dns/getroot/${DYNU_HOSTNAME}" -H "accept: application/json" -H "API-Key: ${DYNU_API_KEY}" | jq -r '.id')
-DYNU_DETAILS=$(curl -sX GET "https://api.dynu.com/v2/dns/${DYNU_ID}" -H "accept: application/json" -H "API-Key: ${DYNU_API_KEY}" | jq)
-DOMAIN_JSON=$(curl -sX GET "https://api.dynu.com/v2/dns/${DYNU_ID}" -H "accept: application/json" -H "API-Key: ${DYNU_API_KEY}")
-UPDATE_JSON=$(echo "${DOMAIN_JSON}" | jq --arg ip "$PUBLIC_IP" '{name,group,ipv4Address: $ip,ipv6Address,ttl,ipv4,ipv6,ipv4WildcardAlias,ipv6WildcardAlias,allowZoneTransfer: false,dnssec: false}')
-RESULT=$(curl -sX POST "https://api.dynu.com/v2/dns/${DYNU_ID}" -H "accept: application/json" -H "API-Key: ${DYNU_API_KEY}" -d "${UPDATE_JSON}")
-STATUS=$(echo "${RESULT}" | jq -r '.statusCode // 0')
-if [ "$STATUS" -eq 200 ]; then
-    echo "DDNS update successful."
-    exit 0
-else
-    echo "DDNS update failed. Response: "
-    echo "$RESULT" | jq
-    exit 1
-fi  
+if response.status != 200:
+    raise SystemExit(f"DDNS update failed with HTTP {response.status}")
+if not parts or parts[0] not in {"good", "nochg"}:
+    raise SystemExit("Dynu rejected the hostname update")
+print(f"{hostname} points to {address} ({parts[0]})")
+PY
