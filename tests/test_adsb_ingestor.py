@@ -54,6 +54,33 @@ async def test_adsb_ingestor_parses_tracks():
 
 
 @pytest.mark.anyio
+async def test_adsb_ingestor_parses_point_feed():
+    def handler(request: httpx.Request):
+        assert request.url.path == "/v2/point/10.0/20.0/25.0"
+        assert not request.url.query
+        return httpx.Response(200, json={
+            "now": 1714765200000,
+            "ac": [
+                {"hex": "abc123", "flight": "TEST123 ", "lat": 10.0, "lon": 20.0,
+                 "alt_baro": 12000, "gs": 320, "track": 90, "baro_rate": 400, "seen_pos": 2},
+                {"lat": 10.0, "lon": 20.0, "alt_baro": "ground"},
+                {"hex": "no-position"},
+            ],
+        })
+
+    ingestor = ADSBIngestor(
+        base_url="https://example.test/v2/point/{lat}/{lon}/{radius}",
+        transport=httpx.MockTransport(handler),
+    )
+    flight, ground = await ingestor.get_air_traffic(10.0, 20.0, radius_nm=25.0)
+
+    assert (flight.icao, flight.callsign) == ("ABC123", "TEST123")
+    assert (flight.altitude, flight.ground_speed, flight.heading, flight.vertical_rate) == (12000, 320, 90, 400)
+    assert flight.last_seen == datetime(2024, 5, 3, 19, 39, 58, tzinfo=timezone.utc)
+    assert ground.altitude is None
+
+
+@pytest.mark.anyio
 async def test_adsb_ingestor_handles_rate_limit():
     def handler(request: httpx.Request):
         return httpx.Response(429, text="rate limited")

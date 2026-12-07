@@ -1,6 +1,8 @@
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, Mock
 
 import anyio
 import httpx
@@ -25,6 +27,23 @@ def test_parse_aprs_packet_parses_position():
 def test_parse_aprs_packet_ignores_comments_and_invalid():
     assert parse_aprs_packet("# comment line") is None
     assert parse_aprs_packet("invalid packet") is None
+
+
+@pytest.mark.anyio
+async def test_aprs_login_keeps_passcode_off_console(monkeypatch, capsys, caplog):
+    passcode = "fixture-passcode"
+    caplog.set_level(logging.INFO, logger="sentinelai.ingestors.aprs")
+    config = APRSConfig(host="example.com", port=14580, callsign="TEST", passcode=passcode)
+    writer = Mock(drain=AsyncMock(), wait_closed=AsyncMock())
+    reader = Mock(readline=AsyncMock(return_value=b""))
+    monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(reader, writer)))
+
+    async with httpx.AsyncClient() as client:
+        await APRSIngestor(config=config, http_client=client)._connect_and_stream()
+
+    writer.write.assert_called_once_with(b"user TEST pass fixture-passcode vers SentinelAI 1.0\n")
+    output = capsys.readouterr()
+    assert passcode not in output.out + output.err + caplog.text
 
 
 @pytest.mark.anyio

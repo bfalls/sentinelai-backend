@@ -48,6 +48,7 @@ class WeatherIngestor:
             "latitude": lat,
             "longitude": lon,
             "current_weather": "true",
+            "wind_speed_unit": "ms",
             "hourly": "visibility,precipitation_probability,precipitation,cloudcover",
             "timezone": "UTC",
         }

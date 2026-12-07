@@ -210,8 +210,7 @@ class APRSIngestor:
                 f"user {self.config.callsign} pass {self.config.passcode} "
                 f"vers SentinelAI 1.0\n"
             )
-            
-        print("APRS LOGIN:", login_line.strip())  # DEBUG
+
         writer.write(login_line.encode())
         await writer.drain()
 

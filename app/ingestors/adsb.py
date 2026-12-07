@@ -1,4 +1,4 @@
-"""ADSB ingestor for nearby air traffic using OpenSky REST API."""
+"""Fetch nearby air traffic from OpenSky or an ADS-B point feed."""
 
 from __future__ import annotations
 
@@ -79,20 +79,26 @@ class ADSBIngestor:
         self, lat: float, lon: float, radius_nm: float | None = None
     ) -> list[AircraftTrack]:
         radius = radius_nm or self.default_radius_nm
-        lat_delta = radius / 60.0
-        lon_delta = radius / max(60.0 * math.cos(math.radians(lat)), 0.0001)
-        params = {
-            "lamin": lat - lat_delta,
-            "lomin": lon - lon_delta,
-            "lamax": lat + lat_delta,
-            "lomax": lon + lon_delta,
-        }
+        point_feed = "{radius}" in self.base_url
+        url = self.base_url
+        params = {}
+        if point_feed:
+            url = url.format(lat=lat, lon=lon, radius=radius)
+        else:
+            lat_delta = radius / 60.0
+            lon_delta = radius / max(60.0 * math.cos(math.radians(lat)), 0.0001)
+            params = {
+                "lamin": lat - lat_delta,
+                "lomin": lon - lon_delta,
+                "lamax": lat + lat_delta,
+                "lomax": lon + lon_delta,
+            }
 
         try:
             async with httpx.AsyncClient(
                 timeout=self.timeout, transport=self.transport
             ) as client:
-                response = await client.get(self.base_url, params=params)
+                response = await client.get(url, params=params)
         except httpx.TimeoutException as exc:
             logger.warning("ADSB request timed out: %s", exc)
             return []
@@ -117,18 +123,44 @@ class ADSBIngestor:
             logger.warning("Failed to parse ADSB JSON response: %s", exc)
             return []
 
-        raw_tracks = []
-        if isinstance(payload, dict):
-            raw_tracks = payload.get("states", []) or []
+        if not isinstance(payload, dict):
+            return []
+        raw_tracks = payload.get("ac" if point_feed else "states") or []
 
         tracks: list[AircraftTrack] = []
         for entry in raw_tracks:
-            track = self._normalize_track(entry)
+            track = (
+                self._normalize_point_track(entry, payload.get("now"))
+                if point_feed
+                else self._normalize_track(entry)
+            )
             if track:
                 tracks.append(track)
 
         logger.debug("Ingested %s aircraft tracks", len(tracks))
         return tracks
+
+    def _normalize_point_track(self, entry: Any, now_ms: Any) -> AircraftTrack | None:
+        if not isinstance(entry, dict) or entry.get("lat") is None or entry.get("lon") is None:
+            return None
+
+        altitude = entry.get("alt_geom", entry.get("alt_baro"))
+        age = entry.get("seen_pos", entry.get("seen"))
+        last_seen = None
+        if isinstance(now_ms, (int, float)) and isinstance(age, (int, float)):
+            last_seen = _parse_timestamp(now_ms / 1000 - age)
+
+        return AircraftTrack(
+            callsign=(entry.get("flight") or "").strip() or None,
+            icao=(entry.get("hex") or "").upper() or None,
+            lat=entry["lat"],
+            lon=entry["lon"],
+            altitude=altitude if isinstance(altitude, (int, float)) else None,
+            ground_speed=entry.get("gs"),
+            heading=entry.get("track"),
+            vertical_rate=entry.get("baro_rate", entry.get("geom_rate")),
+            last_seen=last_seen,
+        )
 
     def _normalize_track(self, entry: Any) -> Optional[AircraftTrack]:
         if not isinstance(entry, (list, tuple)) or len(entry) < 7:

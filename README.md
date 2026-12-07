@@ -138,8 +138,8 @@ Test-only keys (`sk_test_*`) are rejected outside test environments.
   - Background TCP connection posts APRS packets into the event pipeline using `API_BASE_URL`.
   - Runs only when `APRS_ENABLED=true` and credentials are provided.
 - **ADS-B Flight Data**
-  - Fetches OpenSky-style track data when `ENABLE_ADSB_INGESTOR=true` and summarizes nearby aircraft for AI prompts.
-  - *IMPORTANT*: OpenSky likely will not allow requests from AWS IP addresses. You will have to create a free [Cloudflare](https://dash.cloudflare.com/) Worker to forward the requests.
+  - Fetches nearby tracks when `ENABLE_ADSB_INGESTOR=true` and a location is provided. A plain `ADSB_BASE_URL` uses the OpenSky bounding-box format.
+  - The EC2 deployment uses `ADSB_BASE_URL=https://api.adsb.lol/v2/point/{lat}/{lon}/{radius}`. The radius is in nautical miles. [adsb.lol open data API](https://www.adsb.lol/docs/open-data/api)
 - **Weather**
   - Pulls snapshots from Open-Meteo by default when `ENABLE_WEATHER_INGESTOR=true`.
 
@@ -181,6 +181,10 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```bash
 pytest
 ```
+
+Run `npm run api-test-live-intent` against a running backend with an OpenAI connection to test automatic weather, aircraft, and APRS classification. The test sends competing synthetic observations and checks the selected intent and the summary. Set `API_BASE_URL` for a tunnel or alternate port and `SENTINELAI_TEST_API_KEY` for a backend that requires authentication.
+
+For live feed verification, send a mission request with a location to a backend with weather and ADS-B enabled. APRS is received in the background and stored as events. Check for a populated weather snapshot, nearby aircraft tracks, and newly received APRS events separately from the intent test. The synthetic intent test supplies its own observations so it also works in a clean test database.
 
 ---
 

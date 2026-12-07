@@ -26,7 +26,11 @@ async def test_weather_ingestor_parses_current_weather(monkeypatch):
         },
     }
 
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    def handler(request):
+        assert request.url.params["wind_speed_unit"] == "ms"
+        return httpx.Response(200, json=payload)
+
+    transport = httpx.MockTransport(handler)
     real_client = httpx.AsyncClient
 
     def fake_client(**kwargs):
