@@ -186,6 +186,25 @@ Run `npm run api-test-live-intent` against a running backend with an OpenAI conn
 
 For live feed verification, send a mission request with a location to a backend with weather and ADS-B enabled. APRS is received in the background and stored as events. Check for a populated weather snapshot, nearby aircraft tracks, and newly received APRS events separately from the intent test. The synthetic intent test supplies its own observations so it also works in a clean test database.
 
+### Test missions in ATAK
+
+Create `deploy/tak-missions.local.json` once with your existing TAK connection and a certificate allowed to create and remove missions in the emulator's Data Sync group. Certificate paths are relative to the configuration file. For a local TAK API tunnel, set `serverName` to the hostname on the TAK server certificate. Set `TAK_MISSION_CERT_PASSWORD` if the PKCS#12 certificate requires a password, or use a `passphrase` field in this Git-ignored file.
+
+```json
+{
+  "url": "https://127.0.0.1:18443",
+  "serverName": "tak.example.com",
+  "pfx": "client.p12",
+  "ca": "tak-ca.pem",
+  "group": "your-data-sync-group"
+}
+```
+
+Keep the TAK connection available and run `npm run tak-mission-start`. The command prints a hyphenated mission name such as `Amber-Ridge`, a randomly selected rescue, wildfire, or flood exercise, and its reference coordinates. Join it in ATAK Data Sync and import the attached `<mission-name>-map.zip` data package to load the three named points and walking route. Select the mission in SentinelAI, enable **Include mission notes**, and ask for the exercise update. Select a point on the map and enable **Include markers** to test its name and coordinates. The route is visible in ATAK, and SentinelAI reads the selected point and mission notes.
+
+- `npm run tak-mission-stop` exports a ZIP to `deploy/tmp/tak-missions` and removes the test mission from the active server list.
+- `npm run tak-mission-delete` removes the current test mission and any local ZIP for it. Both commands use TAK's shallow deletion so the backend can retain shared content. Run delete before starting another mission if you want to discard the most recent archive.
+
 ---
 
 ## Deployment
