@@ -9,7 +9,7 @@ import httpx
 from fastapi import Depends, FastAPI, Request
 
 from app.api import api_router
-from app.config import settings
+from app.config import load_openai_model, settings
 from app.db import init_db
 from app.ingestors import APRSIngestor, build_aprs_config
 from app.security import ApiKeyPrincipal, require_api_key
@@ -25,6 +25,7 @@ async def lifespan(app: FastAPI):
     """Manage application startup and shutdown lifecycle."""
 
     # ----- Startup logic (previously on_startup) -----
+    load_openai_model()
     init_db()
     logger.info("Database initialized")
 

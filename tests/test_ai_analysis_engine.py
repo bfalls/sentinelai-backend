@@ -1,6 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +19,39 @@ from app.services.analysis_engine import (
     MissionLocationPayload,
     MissionSignal,
 )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-4o-mini"])
+async def test_openai_request_options_match_selected_model(monkeypatch, model):
+    calls = []
+
+    async def create(**kwargs):
+        calls.append(kwargs)
+        message = SimpleNamespace(content='{"summary": "The north gate is open."}')
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    client = analysis_engine.openai_client
+    monkeypatch.setattr(client.settings, "openai_model", model)
+    monkeypatch.setattr(
+        client, "get_client",
+        lambda: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
+
+    await client.analyze_mission_context("Check the park gate")
+    result = await client.analyze_mission_with_intent_single_call(
+        model=model, system_message="Summarize the mission", classification_payload={}
+    )
+
+    assert result["summary"] == "The north gate is open."
+    assert [call["model"] for call in calls] == [model, model]
+    if model == "gpt-6-luna":
+        assert [call["max_completion_tokens"] for call in calls] == [800, 1200]
+        assert all(call["reasoning_effort"] == "low" for call in calls)
+        assert all("temperature" not in call and "max_tokens" not in call for call in calls)
+    else:
+        assert [call["max_tokens"] for call in calls] == [400, 600]
+        assert all(call["temperature"] == 0.2 for call in calls)
 
 
 @pytest.mark.anyio

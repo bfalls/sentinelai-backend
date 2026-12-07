@@ -25,6 +25,12 @@ OPENAI_AVAILABLE = AsyncOpenAI is not None
 _client: AsyncOpenAI | None = None
 
 
+def _completion_options(model: str, max_tokens: int) -> dict[str, Any]:
+    if model == "gpt-6-luna" or model.startswith("gpt-6-luna-"):
+        return {"reasoning_effort": "low", "max_completion_tokens": max_tokens * 2}
+    return {"temperature": 0.2, "max_tokens": max_tokens}
+
+
 def get_client() -> AsyncOpenAI:
     """Return a singleton AsyncOpenAI client configured from settings."""
 
@@ -56,8 +62,7 @@ async def analyze_mission_context(prompt: str, *, system_message: str | None = N
         response = await client.chat.completions.create(
             model=settings.openai_model,
             messages=messages,
-            temperature=0.2,
-            max_tokens=400,
+            **_completion_options(settings.openai_model, 400),
         )
         choice = response.choices[0].message
         return choice.content or ""
@@ -116,8 +121,7 @@ async def analyze_mission_with_intent_single_call(
         response = await client.chat.completions.create(
             model=model,
             messages=messages,
-            temperature=0.2,
-            max_tokens=600,
+            **_completion_options(model, 600),
         )
         content = response.choices[0].message.content or ""
         logger.debug("Raw OpenAI content for intent+analysis: %r", content)

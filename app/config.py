@@ -11,6 +11,7 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger("sentinelai.config")
+DEFAULT_OPENAI_MODEL = "gpt-6-luna"
 
 # Shared SSM client for configuration reads. Default to a region so imports do
 # not fail in environments without AWS configuration (e.g. CI test runners).
@@ -94,14 +95,14 @@ def get_ingestor_api_key() -> str:
 
 @dataclass
 class Settings:
-    """Application configuration loaded from environment variables."""
+    """Application configuration loaded from the environment and Parameter Store."""
 
     sentinellai_env: str = os.getenv("SENTINELAI_ENV", "local")
     log_level: str = os.getenv("SENTINELAI_LOG_LEVEL", "INFO")
     retention_days: int = int(os.getenv("SENTINELAI_RETENTION_DAYS", "7"))
 
     # OpenAI / LLM settings
-    openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    openai_model: str = os.getenv("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL
     openai_timeout: float = float(os.getenv("OPENAI_TIMEOUT", "30.0"))
     openai_api_key: str = ""
     debug_ai_endpoints: bool = os.getenv("DEBUG_AI_ENDPOINTS", "false").lower() in {
@@ -166,6 +167,26 @@ class Settings:
 
 
 settings = Settings()
+
+
+def load_openai_model() -> None:
+    """Select the OpenAI model for this backend startup."""
+    parameter_name = "/sentinel/openai/model"
+    try:
+        parameter = _ssm_client.get_parameter(Name=parameter_name)["Parameter"]
+        model = parameter["Value"].strip() if parameter["Type"] == "String" else ""
+    except (ClientError, BotoCoreError):
+        model = ""
+
+    source = f"SSM Parameter Store ({parameter_name})"
+    if not model:
+        logger.warning("OpenAI model parameter unavailable or empty: %s", parameter_name)
+        model = os.getenv("OPENAI_MODEL", "").strip()
+        source = "OPENAI_MODEL" if model else "built-in default"
+
+    settings.openai_model = model or DEFAULT_OPENAI_MODEL
+    logger.info("OpenAI model=%s source=%s", settings.openai_model, source)
+
 
 # Populate the API key lazily so tests can override behavior via env
 try:

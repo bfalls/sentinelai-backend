@@ -72,14 +72,15 @@ All endpoints (except `/healthz`) require an API key in the `X-Sentinel-API-Key`
 
 ## Configuration
 
-Configuration is environment-driven. Key settings from `app/config.py` include:
+Key settings from `app/config.py` include:
 
 - **Runtime**
   - `SENTINELAI_ENV` (default `local`), `SENTINELAI_LOG_LEVEL`, `SENTINELAI_DB_URL`, `SENTINELAI_RETENTION_DAYS`
 - **API**
   - `API_BASE_URL` (used by background ingestors), `REQUIRE_API_KEY` (defaults to true in production environments)
 - **OpenAI / AI**
-  - `OPENAI_MODEL` (default `gpt-4o-mini`), `OPENAI_TIMEOUT`, `DEBUG_AI_ENDPOINTS`
+  - The backend reads `/sentinel/openai/model` once at startup. If the parameter is unavailable or empty, it uses `OPENAI_MODEL`, then defaults to `gpt-6-luna`. The startup log records the effective model and source.
+  - `OPENAI_TIMEOUT`, `DEBUG_AI_ENDPOINTS`
   - Secrets: OpenAI API key from SSM parameter `/sentinel/openai/api_key`
 - **API key security**
   - Pepper from SSM parameter `/sentinel/api_key_pepper`; keys are stored hashed with HMAC-SHA256
@@ -89,6 +90,22 @@ Configuration is environment-driven. Key settings from `app/config.py` include:
   - APRS Radio Signals: `APRS_ENABLED`, `APRS_HOST`, `APRS_PORT`, `APRS_CALLSIGN`, `APRS_PASSCODE`, optional filters (`APRS_FILTER` or `APRS_FILTER_CENTER_LAT`/`_LON`/`_RADIUS_KM`)
 
 AWS credentials/instance roles must permit `ssm:GetParameter` (with decryption) for the required secrets.
+
+### Change the deployed OpenAI model
+
+In the AWS console, select **US East (N. Virginia)** (`us-east-1`), open **Systems Manager → Parameter Store**, and edit `/sentinel/openai/model`. The parameter is a Standard `String`. Edits take effect at the next SentinelAI service restart or EC2 start. The `OPENAI_MODEL` entry in `/etc/sentinelai-backend.env` remains the fallback.
+
+To restart the service while the instance is running, open **Systems Manager → Run Command → Run command**. Select `AWS-RunShellScript`, target only `i-029de0c8429f9b6b2`, paste these commands, and choose **Run**.
+
+```bash
+set -e
+sudo systemctl restart sentinelai-backend.service
+curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/healthz
+invocation_id=$(sudo systemctl show -p InvocationID --value sentinelai-backend.service)
+sudo journalctl "_SYSTEMD_INVOCATION_ID=$invocation_id" --no-pager --grep='OpenAI model='
+```
+
+Check the command output for a healthy response and the expected model with `source=SSM Parameter Store (/sentinel/openai/model)`. [AWS Run Command console guide](https://docs.aws.amazon.com/systems-manager/latest/userguide/running-commands-console.html)
 
 ---
 
