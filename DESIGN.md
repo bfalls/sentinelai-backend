@@ -67,6 +67,24 @@ The backend is intentionally simple: a single stateless web service running on a
   - A small script and systemd service on the EC2 instance.
   - On boot (and optionally on a timer), it calls the Dynu API to update the A record for `sentinelai.ddnsfree.com` to the EC2 public IP.
 
+### Deferred inference provider adapters
+
+Introduce one async provider interface for chat messages and structured output.
+Select the provider, model, endpoint, and timeout at deployment. Keep intent
+routing and response validation in SentinelAI, with the same API contract for
+ATAK. Load only the selected provider's credentials and surface provider errors
+without automatically switching to a paid provider.
+
+Keep the OpenAI adapter and add an Ollama adapter using Ollama's OpenAI-compatible
+API. For self-hosted inference, run `gemma4:12b` on a host with Ollama bound to
+loopback. Use private Tailscale Serve and grant access only to SentinelAI's
+tagged node. Review SentinelAI's outbound path to the Tailscale control plane
+and relays before enabling it. Keep AWS inbound blocked.
+
+First replay the synthetic park mission locally. Validate structured output,
+the north gate note, and the ownship coordinates. Measure cold and warm
+latency against the ATAK request timeout before testing from EC2.
+
 ### Data Flow (Typical Chat Request)
 
 1. User selects data or opens an AI panel in CivTAK.
